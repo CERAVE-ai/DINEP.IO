@@ -31,12 +31,12 @@
         <h1 class="text-8xl font-black mb-2 tracking-tighter drop-shadow-2xl italic text-blue-400 text-center">DIEP.IO<br><span class="text-4xl text-yellow-400">+200% XP</span></h1>
         <div class="mb-6 flex flex-col items-center hud-element mt-8">
             <input type="text" id="player-name-input" placeholder="Tu nombre..." maxlength="12" 
-                   class="bg-gray-800 border-2 border-blue-500 rounded-lg px-4 py-2 text-xl text-center focus:outline-none focus:ring-2 focus:ring-blue-400 mb-4 w-64">
+                   class="bg-gray-800 border-2 border-blue-500 rounded-lg px-4 py-2 text-xl text-center focus:outline-none focus:ring-2 focus:ring-blue-400 mb-4 w-64 text-white">
             <button id="start-button" class="bg-blue-500 hover:bg-blue-400 text-white px-20 py-6 rounded-xl font-black text-4xl shadow-[0_10px_0_0_#2563eb] transition-all hover:-translate-y-1 active:translate-y-1 active:shadow-none">
                 JUGAR
             </button>
         </div>
-        <div id="connection-status" class="mt-4 text-yellow-500 font-bold italic">¡Experiencia aumentada activada!</div>
+        <div id="connection-status" class="mt-4 text-gray-400 font-bold italic">Listo para iniciar</div>
     </div>
 
     <div id="ui-layer" class="hidden">
@@ -69,7 +69,7 @@
         </div>
 
         <div class="absolute top-5 right-5 bg-black/30 p-4 rounded text-white font-mono hud-element min-w-[180px]">
-            <h3 class="font-bold border-b border-white/50 mb-2 italic">Ranking Online</h3>
+            <h3 class="font-bold border-b border-white/50 mb-2 italic">Ranking</h3>
             <div id="leaderboard-list"></div>
         </div>
         
@@ -84,11 +84,24 @@
     import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, onSnapshot, collection, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-    const firebaseConfig = JSON.parse(__firebase_config);
-    const app = initializeApp(firebaseConfig);
-    const auth = getAuth(app);
-    const db = getFirestore(app);
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'diep-evolution';
+    // Manejo de configuración segura
+    let firebaseApp, auth, db, user = null;
+    let isOffline = false;
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'diep-evolution-local';
+
+    try {
+        if (typeof __firebase_config !== 'undefined') {
+            const firebaseConfig = JSON.parse(__firebase_config);
+            firebaseApp = initializeApp(firebaseConfig);
+            auth = getAuth(firebaseApp);
+            db = getFirestore(firebaseApp);
+        } else {
+            isOffline = true;
+        }
+    } catch (e) {
+        console.warn("Iniciando en modo offline por error de config.");
+        isOffline = true;
+    }
 
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -105,9 +118,8 @@
     const connStatus = document.getElementById('connection-status');
 
     const WORLD_SIZE = 4000;
-    const XP_MULTIPLIER = 3; // +200% de XP (Base x 3)
+    const XP_MULTIPLIER = 3; 
     
-    // Tank Classes Configuration
     const TANK_CLASSES = {
         'Tank': { level: 1, barrels: [{ angle: 0, w: 24, l: 45, offset: 0, delay: 0 }], color: '#00b2e1' },
         'Twin': { level: 15, barrels: [{ angle: 0, w: 22, l: 45, offset: 13, delay: 0 }, { angle: 0, w: 22, l: 45, offset: -13, delay: 0.5 }], color: '#00b2e1' },
@@ -119,17 +131,7 @@
         'Destroyer': { level: 30, parent: 'Machine Gun', barrels: [{ angle: 0, w: 45, l: 50, offset: 0, delay: 0 }], bulletDamage: 5, bulletSize: 2.5, reload: 3.0 },
     };
 
-    let width, height;
-    let player;
-    let remotePlayers = {};
-    let shapes = [];
-    let localBullets = [];
-    let keys = {};
-    let mouse = { x: 0, y: 0, down: false };
-    let camera = { x: 0, y: 0 };
-    let isGameOver = false;
-    let gameStarted = false;
-    let user = null;
+    let width, height, player, remotePlayers = {}, shapes = [], localBullets = [], keys = {}, mouse = { x: 0, y: 0, down: false }, camera = { x: 0, y: 0 }, isGameOver = false, gameStarted = false;
 
     class Entity {
         constructor(x, y, radius, color) {
@@ -137,19 +139,14 @@
             this.health = 100; this.maxHealth = 100; this.hitFlash = 0;
         }
         drawCircle(x, y, r, color, strokeColor = '#555') {
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fillStyle = this.hitFlash > 0 ? 'white' : color;
-            ctx.fill();
-            ctx.strokeStyle = strokeColor;
-            ctx.lineWidth = 3;
-            ctx.stroke();
+            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fillStyle = this.hitFlash > 0 ? 'white' : color; ctx.fill();
+            ctx.strokeStyle = strokeColor; ctx.lineWidth = 3; ctx.stroke();
             if (this.hitFlash > 0) this.hitFlash--;
         }
         drawHealthBar(x, y, w, h, percent) {
             if (percent >= 1 || percent <= 0) return;
-            ctx.fillStyle = '#555';
-            ctx.fillRect(x - w/2, y + this.radius + 15, w, h);
+            ctx.fillStyle = '#555'; ctx.fillRect(x - w/2, y + this.radius + 15, w, h);
             ctx.fillStyle = percent > 0.3 ? '#85e37d' : '#ff4d4d';
             ctx.fillRect(x - w/2, y + this.radius + 15, w * Math.max(0, percent), h);
         }
@@ -158,16 +155,10 @@
     class Tank extends Entity {
         constructor(x, y, name) {
             super(x, y, 25, '#00b2e1');
-            this.name = name;
-            this.angle = 0;
-            this.level = 1;
-            this.xp = 0;
-            this.points = 0;
+            this.name = name; this.angle = 0; this.level = 1; this.xp = 0; this.points = 0;
             this.stats = { maxHealth: 0, damage: 0, fireRate: 0, speed: 0 };
-            this.currentClass = 'Tank';
-            this.lastShot = 0;
+            this.currentClass = 'Tank'; this.lastShot = 0;
         }
-
         get classData() { return TANK_CLASSES[this.currentClass]; }
         get fireDelay() { return (600 / (1 + this.stats.fireRate * 0.3)) * (this.classData.reload || 1); }
         get moveSpeed() { return 3.2 + (this.stats.speed * 0.45); }
@@ -183,15 +174,10 @@
                         const finalAngle = this.angle + bar.angle + (bar.spread ? (Math.random() - 0.5) * bar.spread : 0);
                         const bx = this.x + Math.cos(finalAngle) * bar.l + Math.cos(finalAngle + Math.PI/2) * bar.offset;
                         const by = this.y + Math.sin(finalAngle) * bar.l + Math.sin(finalAngle + Math.PI/2) * bar.offset;
-                        
                         localBullets.push({
-                            x: bx, y: by,
-                            vx: Math.cos(finalAngle) * 9 * (data.bulletSpeed || 1),
+                            x: bx, y: by, vx: Math.cos(finalAngle) * 9 * (data.bulletSpeed || 1),
                             vy: Math.sin(finalAngle) * 9 * (data.bulletSpeed || 1),
-                            damage: this.bulletDamage,
-                            color: this.color,
-                            life: 120,
-                            radius: 8 * (data.bulletSize || 1)
+                            damage: this.bulletDamage, color: this.color, life: 120, radius: 8 * (data.bulletSize || 1)
                         });
                     }, bar.delay * this.fireDelay);
                 });
@@ -200,20 +186,17 @@
         }
 
         draw() {
-            const screenX = this.x - camera.x;
-            const screenY = this.y - camera.y;
-            const data = this.classData;
-            data.barrels.forEach(bar => {
-                ctx.save(); ctx.translate(screenX, screenY); ctx.rotate(this.angle + bar.angle);
+            const sx = this.x - camera.x, sy = this.y - camera.y;
+            this.classData.barrels.forEach(bar => {
+                ctx.save(); ctx.translate(sx, sy); ctx.rotate(this.angle + bar.angle);
                 ctx.fillStyle = '#999'; ctx.strokeStyle = '#555'; ctx.lineWidth = 3;
                 ctx.fillRect(0, -bar.w/2 + bar.offset, bar.l, bar.w); ctx.strokeRect(0, -bar.w/2 + bar.offset, bar.l, bar.w);
                 ctx.restore();
             });
-            this.drawCircle(screenX, screenY, this.radius, this.color);
+            this.drawCircle(sx, sy, this.radius, this.color);
             ctx.fillStyle = 'white'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center';
-            ctx.strokeText(`${this.name} [${this.level}]`, screenX, screenY - 40);
-            ctx.fillText(`${this.name} [${this.level}]`, screenX, screenY - 40);
-            this.drawHealthBar(screenX, screenY, 50, 7, this.health / this.maxHpValue);
+            ctx.strokeText(`${this.name} [${this.level}]`, sx, sy - 40); ctx.fillText(`${this.name} [${this.level}]`, sx, sy - 40);
+            this.drawHealthBar(sx, sy, 50, 7, this.health / this.maxHpValue);
         }
     }
 
@@ -230,71 +213,67 @@
             this.angle = Math.random() * Math.PI * 2;
         }
         draw() {
-            const screenX = this.x - camera.x;
-            const screenY = this.y - camera.y;
-            if (screenX < -50 || screenX > width + 50 || screenY < -50 || screenY > height + 50) return;
-            ctx.save(); ctx.translate(screenX, screenY); ctx.rotate(this.angle);
-            ctx.beginPath();
+            const sx = this.x - camera.x, sy = this.y - camera.y;
+            if (sx < -50 || sx > width + 50 || sy < -50 || sy > height + 50) return;
+            ctx.save(); ctx.translate(sx, sy); ctx.rotate(this.angle); ctx.beginPath();
             const step = (Math.PI * 2) / this.type.sides;
             for (let i = 0; i <= this.type.sides; i++) {
-                const px = Math.cos(step * i) * this.radius;
-                const py = Math.sin(step * i) * this.radius;
+                const px = Math.cos(step * i) * this.radius; const py = Math.sin(step * i) * this.radius;
                 if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
             }
-            ctx.closePath();
-            ctx.fillStyle = this.hitFlash > 0 ? 'white' : this.color; ctx.fill();
-            ctx.strokeStyle = '#555'; ctx.lineWidth = 3; ctx.stroke();
-            ctx.restore();
-            this.drawHealthBar(screenX, screenY, this.radius * 2, 6, this.health / this.maxHealth);
+            ctx.closePath(); ctx.fillStyle = this.hitFlash > 0 ? 'white' : this.color; ctx.fill();
+            ctx.strokeStyle = '#555'; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+            this.drawHealthBar(sx, sy, this.radius * 2, 6, this.health / this.maxHealth);
         }
     }
 
-    async function initAuth() {
+    async function authUser() {
+        if (isOffline) return;
         try {
             if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) await signInWithCustomToken(auth, __initial_auth_token);
             else await signInAnonymously(auth);
-        } catch (e) { connStatus.innerText = "Error. Reintenta."; }
+            onAuthStateChanged(auth, u => { user = u; if(u) setupNetwork(); });
+        } catch (e) { isOffline = true; }
     }
 
     function setupNetwork() {
-        if (!user) return;
-        onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'players'), (snap) => {
+        if (!db || !user) return;
+        onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'players'), snap => {
             snap.docChanges().forEach(change => {
-                const data = change.doc.data();
                 if (change.doc.id === user.uid) return;
                 if (change.type === "removed") delete remotePlayers[change.doc.id];
-                else remotePlayers[change.doc.id] = data;
+                else remotePlayers[change.doc.id] = change.doc.data();
             });
             updateLeaderboard();
         });
     }
 
     async function syncPlayer() {
-        if (!user || !gameStarted || isGameOver) return;
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'players', user.uid), {
-            x: player.x, y: player.y, angle: player.angle, name: player.name,
-            level: player.level, xp: player.xp, health: player.health,
-            color: player.color, class: player.currentClass, lastUpdate: serverTimestamp()
-        }, { merge: true });
+        if (isOffline || !user || !gameStarted || isGameOver) return;
+        try {
+            await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'players', user.uid), {
+                x: player.x, y: player.y, angle: player.angle, name: player.name,
+                level: player.level, xp: player.xp, health: player.health,
+                color: player.color, class: player.currentClass, lastUpdate: serverTimestamp()
+            }, { merge: true });
+        } catch (e) { console.error("Sync error"); }
     }
 
     function init() {
         resize();
         for(let i=0; i<150; i++) shapes.push(new Shape(i, Math.floor(Math.random()*3), Math.random()*WORLD_SIZE, Math.random()*WORLD_SIZE));
-        onAuthStateChanged(auth, (u) => { user = u; if (u) { connStatus.innerText = "Conectado."; setupNetwork(); }});
-        initAuth();
+        authUser();
         requestAnimationFrame(gameLoop);
     }
 
     function startGame() {
-        if (!user) return;
         const name = playerNameInput.value.trim() || "Anónimo";
         player = new Tank(Math.random()*WORLD_SIZE, Math.random()*WORLD_SIZE, name);
         player.health = player.maxHpValue;
         gameStarted = true;
         startScreen.classList.add('hidden');
         uiLayer.classList.remove('hidden');
-        setInterval(syncPlayer, 100);
+        if(!isOffline) setInterval(syncPlayer, 100);
         updateUI();
     }
 
@@ -303,33 +282,21 @@
         for (const name in TANK_CLASSES) {
             const cls = TANK_CLASSES[name];
             if (name === player.currentClass) continue;
-            if (player.level >= cls.level) {
-                if (!cls.parent || cls.parent === player.currentClass) {
-                    if (cls.level >= TANK_CLASSES[player.currentClass].level) {
-                        available.push(name);
-                    }
-                }
+            if (player.level >= cls.level && (!cls.parent || cls.parent === player.currentClass)) {
+                if (cls.level >= TANK_CLASSES[player.currentClass].level) available.push(name);
             }
         }
         if (available.length > 0) {
             classSelection.classList.remove('hidden');
-            classOptions.innerHTML = available.map(name => `
-                <div onclick="evolveTo('${name}')" class="upgrade-card p-3 rounded text-white font-bold text-center w-24">
-                    <div class="text-[10px] text-gray-400">EVOLUCIONAR</div>
-                    <div class="text-sm">${name}</div>
+            classOptions.innerHTML = available.map(n => `
+                <div onclick="evolveTo('${n}')" class="upgrade-card p-3 rounded text-white font-bold text-center w-24">
+                    <div class="text-[10px] text-gray-400">EVO</div><div class="text-sm">${n}</div>
                 </div>
             `).join('');
-        } else {
-            classSelection.classList.add('hidden');
-        }
+        } else classSelection.classList.add('hidden');
     }
 
-    window.evolveTo = (className) => {
-        player.currentClass = className;
-        classSelection.classList.add('hidden');
-        updateUI();
-        syncPlayer();
-    };
+    window.evolveTo = (n) => { player.currentClass = n; classSelection.classList.add('hidden'); updateUI(); };
 
     function update() {
         if (!player) return;
@@ -337,37 +304,25 @@
         if (keys['w']) vy -= 1; if (keys['s']) vy += 1;
         if (keys['a']) vx -= 1; if (keys['d']) vx += 1;
         if (vx !== 0 || vy !== 0) {
-            const moveAngle = Math.atan2(vy, vx);
-            player.x += Math.cos(moveAngle) * player.moveSpeed;
-            player.y += Math.sin(moveAngle) * player.moveSpeed;
+            const ang = Math.atan2(vy, vx);
+            player.x += Math.cos(ang) * player.moveSpeed; player.y += Math.sin(ang) * player.moveSpeed;
         }
         player.angle = Math.atan2(mouse.y - height/2, mouse.x - width/2);
         player.x = Math.max(25, Math.min(WORLD_SIZE-25, player.x));
         player.y = Math.max(25, Math.min(WORLD_SIZE-25, player.y));
-        camera.x = player.x - width / 2; camera.y = player.y - height / 2;
+        camera.x = player.x - width/2; camera.y = player.y - height/2;
         if (mouse.down) player.shoot();
 
         for (let i = localBullets.length - 1; i >= 0; i--) {
-            const b = localBullets[i];
-            b.x += b.vx; b.y += b.vy; b.life--;
+            const b = localBullets[i]; b.x += b.vx; b.y += b.vy; b.life--;
             if (b.life <= 0) { localBullets.splice(i, 1); continue; }
             for (let s of shapes) {
                 if (Math.hypot(b.x - s.x, b.y - s.y) < b.radius + s.radius) {
-                    s.health -= b.damage; s.hitFlash = 3;
-                    localBullets.splice(i, 1);
+                    s.health -= b.damage; s.hitFlash = 3; localBullets.splice(i, 1);
                     if (s.health <= 0) {
-                        // APLICANDO EL MULTIPLICADOR DE XP (+200%)
                         player.xp += (s.type.xp * XP_MULTIPLIER);
-                        
-                        while (player.xp >= player.level * 100) {
-                            player.xp -= player.level * 100;
-                            player.level++;
-                            player.points++;
-                            checkEvolutions();
-                        }
-                        updateUI();
-                        s.x = Math.random() * WORLD_SIZE; s.y = Math.random() * WORLD_SIZE;
-                        s.health = s.type.hp;
+                        while (player.xp >= player.level * 100) { player.xp -= player.level * 100; player.level++; player.points++; checkEvolutions(); }
+                        updateUI(); s.x = Math.random()*WORLD_SIZE; s.y = Math.random()*WORLD_SIZE; s.health = s.type.hp;
                     }
                     break;
                 }
@@ -375,27 +330,25 @@
         }
         if (player.health <= 0) {
             isGameOver = true; deathScreen.classList.remove('hidden');
-            deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'players', user.uid));
+            if(!isOffline && user) deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'players', user.uid));
         }
     }
 
     function draw() {
         ctx.clearRect(0, 0, width, height);
-        const gridX = -camera.x % 50, gridY = -camera.y % 50;
+        const gx = -camera.x % 50, gy = -camera.y % 50;
         ctx.beginPath(); ctx.strokeStyle = 'rgba(0,0,0,0.06)';
-        for(let x=gridX; x<width; x+=50) { ctx.moveTo(x,0); ctx.lineTo(x,height); }
-        for(let y=gridY; y<height; y+=50) { ctx.moveTo(0,y); ctx.lineTo(width,y); }
+        for(let x=gx; x<width; x+=50) { ctx.moveTo(x,0); ctx.lineTo(x,height); }
+        for(let y=gy; y<height; y+=50) { ctx.moveTo(0,y); ctx.lineTo(width,y); }
         ctx.stroke();
-        ctx.strokeStyle = '#777'; ctx.lineWidth = 15;
-        ctx.strokeRect(-camera.x, -camera.y, WORLD_SIZE, WORLD_SIZE);
+        ctx.strokeStyle = '#777'; ctx.lineWidth = 15; ctx.strokeRect(-camera.x, -camera.y, WORLD_SIZE, WORLD_SIZE);
         shapes.forEach(s => s.draw());
         localBullets.forEach(b => {
             ctx.beginPath(); ctx.arc(b.x - camera.x, b.y - camera.y, b.radius, 0, Math.PI*2);
             ctx.fillStyle = b.color; ctx.fill(); ctx.strokeStyle = '#555'; ctx.lineWidth = 3; ctx.stroke();
         });
         for (let id in remotePlayers) {
-            const p = remotePlayers[id];
-            const sx = p.x - camera.x, sy = p.y - camera.y;
+            const p = remotePlayers[id]; const sx = p.x - camera.x, sy = p.y - camera.y;
             if (sx < -100 || sx > width + 100 || sy < -100 || sy > height + 100) continue;
             const cls = TANK_CLASSES[p.class || 'Tank'];
             cls.barrels.forEach(bar => {
@@ -405,8 +358,6 @@
                 ctx.restore();
             });
             ctx.beginPath(); ctx.arc(sx, sy, 25, 0, Math.PI*2); ctx.fillStyle = p.color; ctx.fill(); ctx.stroke();
-            ctx.fillStyle = 'white'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center';
-            ctx.strokeText(`${p.name} [${p.level}]`, sx, sy - 40); ctx.fillText(`${p.name} [${p.level}]`, sx, sy - 40);
         }
         if (gameStarted && !isGameOver) player.draw();
     }
@@ -420,20 +371,20 @@
         levelDisplay.innerText = `Nivel ${player.level} ${player.currentClass}`;
         pointsDisplay.innerText = `Puntos: ${player.points}`;
         player.points > 0 ? pointsDisplay.classList.remove('hidden') : pointsDisplay.classList.add('hidden');
+        updateLeaderboard();
     }
 
-    window.upgradeStat = (stat) => {
-        if (player && player.points > 0 && player.stats[stat] < 8) {
-            player.stats[stat]++; player.points--;
-            if (stat === 'maxHealth') player.health += 45;
-            updateUI(); syncPlayer();
+    window.upgradeStat = (s) => {
+        if (player && player.points > 0 && player.stats[s] < 8) {
+            player.stats[s]++; player.points--; if (s === 'maxHealth') player.health += 45;
+            updateUI();
         }
     };
 
     function updateLeaderboard() {
         const scores = Object.values(remotePlayers);
-        if (player) scores.push({ name: player.name, level: player.level, xp: player.xp, isLocal: true });
-        scores.sort((a,b) => b.level - a.level || b.xp - a.xp);
+        if (player) scores.push({ name: player.name, level: player.level, isLocal: true });
+        scores.sort((a,b) => b.level - a.level);
         document.getElementById('leaderboard-list').innerHTML = scores.slice(0, 10).map((s, i) => `
             <div class="flex justify-between text-xs mb-1 ${s.isLocal ? 'text-yellow-400 font-bold' : 'text-gray-100'}">
                 <span>${i+1}. ${s.name}</span><span>Lvl ${s.level}</span>
